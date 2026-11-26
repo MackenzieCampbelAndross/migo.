@@ -1,5 +1,5 @@
-import UnifiedOnboarding from '../components/UnifiedOnboarding';
+import { redirect } from 'next/navigation';
 
 export default function Login() {
-  return <UnifiedOnboarding />;
+  redirect('/create');
 }
