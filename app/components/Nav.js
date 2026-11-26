@@ -58,7 +58,7 @@ export default function Nav() {
   if (pathname === '/' || pathname === '/login' || pathname.startsWith('/auth') || pathname === '/dashboard') return null;
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 safe-bottom bg-[#FFFFFF]/90 backdrop-blur-xl border-t border-[#E5E5EA]">
+    <nav className="fixed bottom-0 left-0 right-0 z-40 safe-bottom bg-[#0D1017]/90 backdrop-blur-xl border-t border-[#262E3D]">
       <div className="w-full flex justify-around items-center py-2 px-3">
         {tabs.map((tab) => {
           const active = pathname === tab.href;
@@ -74,12 +74,12 @@ export default function Nav() {
               className="flex flex-col items-center py-1 group transition-all"
             >
               <div className={`w-10 h-10 rounded-2xl flex items-center justify-center transition-all ${
-                active ? 'bg-[#000000] text-white shadow-sm' : 'text-[#8E8E93] group-hover:text-[#1C1C1E]'
+                active ? 'bg-[#7C3AED] text-white' : 'text-[#94A3B8] group-hover:text-white'
               }`}>
                 {tab.icon}
               </div>
               <span className={`text-[11px] mt-1 font-medium tracking-tight ${
-                active ? 'text-[#000000] font-semibold' : 'text-[#8E8E93]'
+                active ? 'text-white font-semibold' : 'text-[#94A3B8]'
               }`}>
                 {tab.label}
               </span>
