@@ -4,28 +4,33 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiFetch, setUnlockToken } from '@/lib/client-api';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
+import Logo from './Logo';
 import CodeSlots from './reactbits/CodeSlots';
 import GlideSelect from './reactbits/GlideSelect';
+import { CheckIcon, ArrowRight } from './icons';
 
 const COUNTRIES = [
-  { code: '+1', label: 'US / CA (+1)' },
-  { code: '+91', label: 'India (+91)' },
-  { code: '+44', label: 'UK (+44)' },
-  { code: '+234', label: 'Nigeria (+234)' },
-  { code: '+33', label: 'France (+33)' },
-  { code: '+49', label: 'Germany (+49)' },
-  { code: '+61', label: 'Australia (+61)' },
-  { code: '+81', label: 'Japan (+81)' },
-  { code: '+65', label: 'Singapore (+65)' },
-  { code: '+971', label: 'UAE (+971)' },
+  { code: '+1', name: 'United States' },
+  { code: '+91', name: 'India' },
+  { code: '+44', name: 'United Kingdom' },
+  { code: '+234', name: 'Nigeria' },
+  { code: '+33', name: 'France' },
+  { code: '+49', name: 'Germany' },
+  { code: '+61', name: 'Australia' },
+  { code: '+81', name: 'Japan' },
+  { code: '+65', name: 'Singapore' },
+  { code: '+971', name: 'United Arab Emirates' },
 ];
 
-const CURRENCIES = ['USD', 'INR', 'EUR', 'NGN'];
+const BENEFITS = [
+  'Set up a non custodial wallet in about a minute',
+  'Verify your email, then protect the device with a PIN',
+  'Fund your first test transfers automatically',
+];
 
 export default function UnifiedOnboarding() {
   const router = useRouter();
 
-  // Form fields
   const [email, setEmail] = useState('');
   const [token, setToken] = useState('');
   const [countryCode, setCountryCode] = useState('+1');
@@ -34,25 +39,21 @@ export default function UnifiedOnboarding() {
   const [currency, setCurrency] = useState('USD');
   const [pin, setPin] = useState('');
 
-  // Status state
   const [otpSent, setOtpSent] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [error, setError] = useState('');
 
-  // CodeSlots status states: 'idle' | 'error' | 'success'
   const [otpSlotStatus, setOtpSlotStatus] = useState('idle');
   const [pinSlotStatus, setPinSlotStatus] = useState('idle');
 
-  // Countdown timer for resend
   useEffect(() => {
     if (cooldown <= 0) return;
     const timer = setInterval(() => setCooldown((c) => c - 1), 1000);
     return () => clearInterval(timer);
   }, [cooldown]);
 
-  // Send Email OTP
   const handleSendOtp = async () => {
     setError('');
     const cleanEmail = email.trim().toLowerCase();
@@ -81,7 +82,6 @@ export default function UnifiedOnboarding() {
     }
   };
 
-  // Submit complete registration and create wallet
   const handleCreateWallet = async (e) => {
     if (e?.preventDefault) e.preventDefault();
     setError('');
@@ -93,28 +93,11 @@ export default function UnifiedOnboarding() {
     const cleanUsername = username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
     const cleanPin = pin.trim();
 
-    if (!cleanEmail) {
-      setError('Please enter your email.');
-      return;
-    }
-    if (!cleanToken || cleanToken.length !== 6) {
-      setError('Please enter the 6-digit code sent to your email.');
-      setOtpSlotStatus('error');
-      return;
-    }
-    if (!cleanPhoneDigits || cleanPhoneDigits.length < 7) {
-      setError('Please enter a valid mobile number.');
-      return;
-    }
-    if (!cleanUsername || cleanUsername.length < 3) {
-      setError('Please choose a username of at least 3 characters.');
-      return;
-    }
-    if (!/^\d{4}$/.test(cleanPin)) {
-      setError('Please choose a 4-digit device PIN.');
-      setPinSlotStatus('error');
-      return;
-    }
+    if (!cleanEmail) { setError('Please enter your email.'); return; }
+    if (!cleanToken || cleanToken.length !== 6) { setError('Enter the 6 digit code sent to your email.'); setOtpSlotStatus('error'); return; }
+    if (!cleanPhoneDigits || cleanPhoneDigits.length < 7) { setError('Please enter a valid mobile number.'); return; }
+    if (!cleanUsername || cleanUsername.length < 3) { setError('Choose a username of at least 3 characters.'); return; }
+    if (!/^\d{4}$/.test(cleanPin)) { setError('Choose a 4 digit device PIN.'); setPinSlotStatus('error'); return; }
 
     const fullPhone = `${countryCode}${cleanPhoneDigits}`;
 
@@ -122,7 +105,6 @@ export default function UnifiedOnboarding() {
     setStatusMessage('Verifying credentials...');
 
     try {
-      // Step 1: Verify OTP and establish session
       await apiFetch('/api/onboarding/verify', {
         method: 'POST',
         body: JSON.stringify({ email: cleanEmail, token: cleanToken }),
@@ -130,46 +112,26 @@ export default function UnifiedOnboarding() {
       setOtpSlotStatus('success');
 
       setStatusMessage('Saving mobile number...');
-
-      // Step 2: Save Phone Number
-      await apiFetch('/api/onboarding/phone', {
-        method: 'POST',
-        body: JSON.stringify({ phone: fullPhone }),
-      });
+      await apiFetch('/api/onboarding/phone', { method: 'POST', body: JSON.stringify({ phone: fullPhone }) });
 
       setStatusMessage('Generating XRPL Testnet wallet...');
-
-      // Step 3: Create Wallet & Profile
       await apiFetch('/api/wallet', {
         method: 'POST',
-        body: JSON.stringify({
-          username: cleanUsername,
-          displayName: cleanUsername,
-          baseCurrency: currency,
-        }),
+        body: JSON.stringify({ username: cleanUsername, displayName: cleanUsername, baseCurrency: currency }),
       });
 
       setStatusMessage('Setting device security PIN...');
-
-      // Step 4: Enroll Device PIN
       const pinRes = await apiFetch('/api/onboarding/pin', {
         method: 'POST',
         body: JSON.stringify({ pin: cleanPin, confirmation: cleanPin }),
       });
-
       setPinSlotStatus('success');
+      if (pinRes?.unlockToken) setUnlockToken(pinRes.unlockToken);
 
-      if (pinRes?.unlockToken) {
-        setUnlockToken(pinRes.unlockToken);
-      }
-
-      setStatusMessage('Wallet created! Redirecting to dashboard...');
-      setTimeout(() => {
-        router.push('/dashboard');
-      }, 500);
-
+      setStatusMessage('Wallet created. Redirecting...');
+      setTimeout(() => router.push('/dashboard'), 500);
     } catch (err) {
-      setError(err.message || 'Registration failed. Please check your details and try again.');
+      setError(err.message || 'Registration failed. Check your details and try again.');
       setStatusMessage('');
       setBusy(false);
       setOtpSlotStatus('error');
@@ -177,231 +139,205 @@ export default function UnifiedOnboarding() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0D1017] text-white flex flex-col justify-between py-10 px-5">
-      
-      {/* Top Header */}
-      <header className="max-w-md w-full mx-auto flex items-center justify-between pb-6">
-        <button
-          onClick={() => router.push('/')}
-          className="text-xl font-bold font-display tracking-tight text-white flex items-center gap-2"
-        >
-          <span>migo.</span>
-        </button>
-        <div className="w-8 h-8 rounded-full border border-[#262E3D] overflow-hidden bg-[#161B26]">
-          <img src="/ambassador.png" alt="Ambassador" className="w-full h-full object-cover" />
-        </div>
-      </header>
+    <div className="min-h-screen bg-white text-[var(--text)] grid lg:grid-cols-[1.05fr_1fr]">
+      {/* Brand panel */}
+      <div className="hidden lg:flex flex-col justify-between bg-[var(--surface)] border-r border-[var(--border)] px-12 py-12">
+        <button onClick={() => router.push('/')} className="self-start"><Logo /></button>
 
-      {/* Main Single Card */}
-      <main className="max-w-md w-full mx-auto">
-        <div className="bg-[#161B26] border border-[#262E3D] rounded-3xl p-6 sm:p-8 shadow-xl">
-          
-          <h1 className="text-2xl font-bold text-white tracking-tight mb-1">
-            Create Your Migo Wallet
-          </h1>
-          <p className="text-xs text-[#94A3B8] mb-6">
-            Enter your email, verification code, and mobile number in one step.
+        <div className="max-w-md animate-fade-up">
+          <h2 className="text-3xl font-bold tracking-tight font-display leading-tight">
+            Your money, moving across borders instantly.
+          </h2>
+          <p className="mt-4 text-[var(--text-muted)] leading-relaxed">
+            Create a non custodial wallet secured by hardware grade encryption and settle on the XRP Ledger in seconds.
           </p>
+          <ul className="mt-8 space-y-3">
+            {BENEFITS.map((b) => (
+              <li key={b} className="flex items-start gap-3 text-sm text-[var(--text)]">
+                <span className="mt-0.5 w-5 h-5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
+                  <CheckIcon className="w-3.5 h-3.5" />
+                </span>
+                {b}
+              </li>
+            ))}
+          </ul>
+        </div>
 
-          <form onSubmit={handleCreateWallet} className="flex flex-col gap-5">
-            
-            {/* Field 1: Email Address with Send OTP */}
-            <div>
-              <label className="text-[11px] font-semibold text-[#94A3B8] uppercase tracking-wider block mb-1.5">
-                Email Address
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@example.com"
-                  disabled={busy}
-                  className="flex-1 px-4 py-3 rounded-2xl bg-[#0D1017] border border-[#262E3D] text-white text-sm focus:outline-none focus:border-[#7C3AED] disabled:opacity-50"
-                />
-                <button
-                  type="button"
-                  onClick={handleSendOtp}
-                  disabled={busy || cooldown > 0 || !email}
-                  className="px-4 py-3 rounded-2xl bg-[#1E2430] hover:bg-[#262E3D] text-white text-xs font-bold disabled:opacity-40 transition-colors shrink-0 border border-[#262E3D]"
-                >
-                  {cooldown > 0 ? `${cooldown}s` : otpSent ? 'Resend' : 'Send Code'}
-                </button>
-              </div>
-            </div>
+        <p className="text-xs text-[var(--text-faint)]">Secured by Migo cryptography.</p>
+      </div>
 
-            {/* Field 2: 6-Digit Email Code via CodeSlots */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-[11px] font-semibold text-[#94A3B8] uppercase tracking-wider">
-                  6-Digit Email Code
-                </label>
-                {otpSent && (
-                  <span className="text-[10px] text-[#7C3AED] font-semibold">
-                    Code dispatched
-                  </span>
-                )}
-              </div>
-              <div className="flex justify-center p-3 rounded-2xl bg-[#0D1017] border border-[#262E3D]">
-                <CodeSlots
-                  length={6}
-                  value={token}
-                  onChange={(val) => {
-                    setToken(val);
-                    if (otpSlotStatus === 'error') setOtpSlotStatus('idle');
-                  }}
-                  status={otpSlotStatus}
-                  disabled={busy}
-                  accentColor="#7C3AED"
-                  inkColor="#7C3AED"
-                  slotColor="#161B26"
-                  digitColor="#FFFFFF"
-                  dangerColor="#EF4444"
-                  slotSize={44}
-                  gap={6}
-                  radius={12}
-                />
-              </div>
-            </div>
+      {/* Form panel */}
+      <div className="flex flex-col">
+        <div className="lg:hidden px-5 h-14 flex items-center border-b border-[var(--border)]">
+          <button onClick={() => router.push('/')}><Logo size="sm" /></button>
+        </div>
 
-            {/* Field 3: Mobile Phone Number */}
-            <div>
-              <label className="text-[11px] font-semibold text-[#94A3B8] uppercase tracking-wider block mb-1.5">
-                Mobile Number
-              </label>
-              <div className="flex gap-2 items-center">
-                <GlideSelect
-                  options={COUNTRIES.map((c) => ({ value: c.code, label: c.code, tag: c.label.replace(` (${c.code})`, '') }))}
-                  value={countryCode}
-                  onChange={(val) => setCountryCode(val)}
-                  disabled={busy}
-                  size="md"
-                  menuWidth={180}
-                  surfaceColor="#0D1017"
-                  highlightColor="#1E2430"
-                  accentColor="#7C3AED"
-                  className="w-28 shrink-0"
-                />
-                <input
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="555 123 4567"
-                  disabled={busy}
-                  className="flex-1 px-4 py-2.5 rounded-2xl bg-[#0D1017] border border-[#262E3D] text-white text-sm focus:outline-none focus:border-[#7C3AED] disabled:opacity-50"
-                />
-              </div>
-            </div>
+        <div className="flex-1 flex items-start lg:items-center justify-center px-5 sm:px-8 py-10">
+          <div className="w-full max-w-md animate-fade-up">
+            <h1 className="text-2xl font-bold tracking-tight font-display">Create your Migo wallet</h1>
+            <p className="text-sm text-[var(--text-muted)] mt-1.5 mb-8">Enter your email, verification code and mobile number to get started.</p>
 
-            {/* Field 4: Username & Base Currency */}
-            <div className="grid grid-cols-2 gap-3">
+            <form onSubmit={handleCreateWallet} className="space-y-5">
+              {/* Email + OTP send */}
               <div>
-                <label className="text-[11px] font-semibold text-[#94A3B8] uppercase tracking-wider block mb-1.5">
-                  Username
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#94A3B8] text-sm">@</span>
+                <label className="label block mb-1.5">Email address</label>
+                <div className="flex gap-2">
                   <input
-                    type="text"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
-                    placeholder="alex"
-                    maxLength={20}
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@example.com"
                     disabled={busy}
-                    className="w-full pl-7 pr-3 py-2.5 rounded-2xl bg-[#0D1017] border border-[#262E3D] text-white text-sm focus:outline-none focus:border-[#7C3AED] disabled:opacity-50 font-medium"
+                    className="input px-4 py-3 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSendOtp}
+                    disabled={busy || cooldown > 0 || !email}
+                    className="btn-ghost px-4 py-3 text-xs font-bold shrink-0 disabled:opacity-40"
+                  >
+                    {cooldown > 0 ? `${cooldown}s` : otpSent ? 'Resend' : 'Send code'}
+                  </button>
+                </div>
+              </div>
+
+              {/* 6 digit code */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="label">6 digit email code</label>
+                  {otpSent && <span className="text-xs font-semibold text-[var(--accent)]">Code sent</span>}
+                </div>
+                <div className="flex justify-center p-4 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
+                  <CodeSlots
+                    length={6}
+                    value={token}
+                    onChange={(val) => { setToken(val); if (otpSlotStatus === 'error') setOtpSlotStatus('idle'); }}
+                    status={otpSlotStatus}
+                    disabled={busy}
+                    accentColor="#6d28d9"
+                    inkColor="#6d28d9"
+                    slotColor="#ffffff"
+                    digitColor="#0b0d10"
+                    dangerColor="#0b0d10"
+                    slotSize={44}
+                    gap={6}
+                    radius={12}
                   />
                 </div>
               </div>
 
+              {/* Phone */}
               <div>
-                <label className="text-[11px] font-semibold text-[#94A3B8] uppercase tracking-wider block mb-1.5">
-                  Currency
-                </label>
-                <GlideSelect
-                  options={[
-                    { value: 'USD', label: 'USD', tag: 'United States' },
-                    { value: 'INR', label: 'INR', tag: 'India' },
-                    { value: 'EUR', label: 'EUR', tag: 'Europe' },
-                    { value: 'NGN', label: 'NGN', tag: 'Nigeria' },
-                  ]}
-                  value={currency}
-                  onChange={(val) => setCurrency(val)}
-                  disabled={busy}
-                  size="md"
-                  menuWidth={170}
-                  surfaceColor="#0D1017"
-                  highlightColor="#1E2430"
-                  accentColor="#7C3AED"
-                  className="w-full"
-                />
+                <label className="label block mb-1.5">Mobile number</label>
+                <div className="flex gap-2 items-center">
+                  <GlideSelect
+                    options={COUNTRIES.map((c) => ({ value: c.code, label: c.code, tag: c.name }))}
+                    value={countryCode}
+                    onChange={(val) => setCountryCode(val)}
+                    disabled={busy}
+                    size="md"
+                    menuWidth={200}
+                    surfaceColor="#ffffff"
+                    highlightColor="#f1f3f6"
+                    accentColor="#6d28d9"
+                    className="w-28 shrink-0"
+                  />
+                  <input
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="555 123 4567"
+                    disabled={busy}
+                    className="input px-4 py-2.5 text-sm"
+                  />
+                </div>
               </div>
-            </div>
 
-            {/* Field 5: 4-Digit Device PIN via CodeSlots */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-[11px] font-semibold text-[#94A3B8] uppercase tracking-wider">
-                  4-Digit Device PIN
-                </label>
-                <span className="text-[10px] text-[#94A3B8]">
-                  Protects device unlocks
-                </span>
+              {/* Username + currency */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="label block mb-1.5">Username</label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-faint)] text-sm">@</span>
+                    <input
+                      type="text"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                      placeholder="alex"
+                      maxLength={20}
+                      disabled={busy}
+                      className="input pl-7 pr-3 py-2.5 text-sm font-medium"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="label block mb-1.5">Currency</label>
+                  <GlideSelect
+                    options={[
+                      { value: 'USD', label: 'USD', tag: 'United States' },
+                      { value: 'INR', label: 'INR', tag: 'India' },
+                      { value: 'EUR', label: 'EUR', tag: 'Europe' },
+                      { value: 'NGN', label: 'NGN', tag: 'Nigeria' },
+                    ]}
+                    value={currency}
+                    onChange={(val) => setCurrency(val)}
+                    disabled={busy}
+                    size="md"
+                    menuWidth={180}
+                    surfaceColor="#ffffff"
+                    highlightColor="#f1f3f6"
+                    accentColor="#6d28d9"
+                    className="w-full"
+                  />
+                </div>
               </div>
-              <div className="flex justify-center p-3 rounded-2xl bg-[#0D1017] border border-[#262E3D]">
-                <CodeSlots
-                  length={4}
-                  value={pin}
-                  onChange={(val) => {
-                    setPin(val);
-                    if (pinSlotStatus === 'error') setPinSlotStatus('idle');
-                  }}
-                  status={pinSlotStatus}
-                  mask={true}
-                  disabled={busy}
-                  accentColor="#7C3AED"
-                  inkColor="#7C3AED"
-                  slotColor="#161B26"
-                  digitColor="#FFFFFF"
-                  dangerColor="#EF4444"
-                  slotSize={48}
-                  gap={10}
-                  radius={12}
-                />
+
+              {/* PIN */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="label">4 digit device PIN</label>
+                  <span className="text-xs text-[var(--text-faint)]">Protects unlocks</span>
+                </div>
+                <div className="flex justify-center p-4 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
+                  <CodeSlots
+                    length={4}
+                    value={pin}
+                    onChange={(val) => { setPin(val); if (pinSlotStatus === 'error') setPinSlotStatus('idle'); }}
+                    status={pinSlotStatus}
+                    mask
+                    disabled={busy}
+                    accentColor="#6d28d9"
+                    inkColor="#6d28d9"
+                    slotColor="#ffffff"
+                    digitColor="#0b0d10"
+                    dangerColor="#0b0d10"
+                    slotSize={48}
+                    gap={10}
+                    radius={12}
+                  />
+                </div>
               </div>
-            </div>
 
-            {/* Status message */}
-            {statusMessage && (
-              <p className="text-xs text-white bg-[#1E2430] border border-[#262E3D] p-3 rounded-xl font-medium">
-                {statusMessage}
-              </p>
-            )}
+              {statusMessage && (
+                <p className="text-xs text-[var(--text-muted)] bg-[var(--surface)] border border-[var(--border)] p-3 rounded-xl font-medium">{statusMessage}</p>
+              )}
+              {error && (
+                <p className="text-xs text-[var(--text)] bg-[var(--surface)] border-l-2 border-[var(--accent)] p-3 rounded-r-xl font-semibold">{error}</p>
+              )}
 
-            {/* Error message */}
-            {error && (
-              <p className="text-xs text-red-400 bg-red-950/30 border border-red-900/40 p-3 rounded-xl font-semibold">
-                {error}
-              </p>
-            )}
+              <button type="submit" disabled={busy} className="btn-primary w-full py-3.5 text-sm inline-flex items-center justify-center gap-2">
+                {busy ? 'Processing...' : 'Create wallet'}
+                {!busy && <ArrowRight className="w-4 h-4" />}
+              </button>
+            </form>
 
-            {/* Primary Submit Button */}
-            <button
-              type="submit"
-              disabled={busy}
-              className="w-full py-4 mt-1 rounded-2xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-bold text-sm tracking-wide active:scale-[0.99] transition-all disabled:opacity-50 shadow-md"
-            >
-              {busy ? 'Processing...' : 'Create Wallet'}
-            </button>
-          </form>
-
+            <p className="text-center text-sm text-[var(--text-muted)] mt-6">
+              Already set up?{' '}
+              <button onClick={() => router.push('/login')} className="font-semibold text-[var(--text)] hover:text-[var(--accent)] transition-colors">Log in</button>
+            </p>
+          </div>
         </div>
-      </main>
-
-      {/* Footer */}
-      <footer className="max-w-md w-full mx-auto text-center pt-6 text-xs text-[#94A3B8]">
-        <span>Secured by Migo Sovereign Cryptography</span>
-      </footer>
-
+      </div>
     </div>
   );
 }
