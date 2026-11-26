@@ -1,16 +1,17 @@
+// app/history/page.js
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useWallet } from '../components/WalletProvider';
 import { apiFetch } from '@/lib/client-api';
-import dynamic from 'next/dynamic';
-
-const TransferGlobe = dynamic(() => import('../components/TransferGlobe'), { ssr: false });
+import DesktopPage, { PageHeader } from '../components/DesktopPage';
+import BorderGlow from '../components/reactbits/BorderGlow';
+import { ArrowUpRight, ArrowDownLeft, ExternalIcon, ArrowRight, RefreshIcon } from '../components/icons';
 
 function formatDate(value) {
-  if (!value) return '—';
+  if (!value) return '';
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '—';
+  if (Number.isNaN(date.getTime())) return '';
   return `${date.toLocaleDateString()} ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 }
 
@@ -23,201 +24,138 @@ export default function History() {
   const { wallet, loading } = useWallet();
   const router = useRouter();
   const [transactions, setTransactions] = useState([]);
-  const [expanded, setExpanded] = useState(null);
   const [requestLoading, setRequestLoading] = useState(true);
   const [error, setError] = useState('');
-  const [refundingId, setRefundingId] = useState(null);
 
   const fetchHistory = useCallback(async () => {
     if (!wallet) return;
     setRequestLoading(true);
     setError('');
-
     try {
-      const data = await apiFetch('/api/history');
+      const data = await apiFetch(`/api/history?address=${encodeURIComponent(wallet.address)}`);
       if (data.success) setTransactions(data.transactions || []);
     } catch (err) {
       setError(err.message || 'Unable to load transactions');
     }
-
     setRequestLoading(false);
   }, [wallet]);
 
   useEffect(() => {
-    if (!loading && !wallet) {
-      router.push('/');
-      return;
-    }
+    if (!loading && !wallet) { router.replace('/create'); return; }
     if (wallet) fetchHistory();
   }, [loading, wallet, router, fetchHistory]);
 
-  const refund = async (escrowId) => {
-    if (!escrowId || refundingId) return;
-    setRefundingId(escrowId);
-    setError('');
-
-    try {
-      await apiFetch('/api/escrow/refund', {
-        method: 'POST',
-        body: JSON.stringify({ escrowId }),
-      });
-      await fetchHistory();
-    } catch (err) {
-      setError(err.message || 'Refund failed');
-    }
-
-    setRefundingId(null);
-  };
-
   if (loading) {
-    return <div className="flex items-center justify-center h-full min-h-[400px] text-[#8E8E93] text-sm">Loading...</div>;
+    return (
+      <div className="lg:pl-64 min-h-screen bg-[var(--bg)] flex items-center justify-center text-sm font-mono-num text-[var(--text-faint)]">
+        Loading...
+      </div>
+    );
   }
-
   if (!wallet) return null;
 
   return (
-    <div className="px-4 pt-6 pb-28">
-      <div className="flex items-center justify-between mb-2">
-        <span className="text-xl font-extrabold text-[#1C1C1E] tracking-tight">Migo.</span>
-        <button
-          onClick={() => router.push('/dashboard')}
-          title="Home"
-          className="w-10 h-10 rounded-full bg-[#FFFFFF] border border-[#E5E5EA] flex items-center justify-center text-[#1C1C1E] shadow-sm hover:bg-[#F2F2F7] active:scale-95 transition-all"
-        >
-          <svg className="w-4 h-4 text-[#1C1C1E]" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
-          </svg>
-        </button>
-      </div>
-
-      <h2 className="text-3xl font-extrabold text-[#1C1C1E] tracking-tight mb-6">Transaction History</h2>
-
-      {requestLoading && <p className="text-center text-[#8E8E93] py-12 font-medium animate-pulse">Loading transactions...</p>}
+    <DesktopPage>
+      <PageHeader
+        eyebrow="Ledger log"
+        title="Activity"
+        subtitle="Every settlement recorded on the XRP Ledger."
+        actions={
+          <button onClick={fetchHistory} className="btn-ghost px-3.5 py-2 text-xs inline-flex items-center gap-1.5">
+            <RefreshIcon className="w-3.5 h-3.5" />
+            Refresh
+          </button>
+        }
+      />
 
       {error && (
-        <p className="text-[#1C1C1E] text-xs font-semibold p-3.5 bg-[#F2F2F7] border border-[#E5E5EA] rounded-2xl mb-4">
+        <p role="alert" className="text-xs text-[var(--text)] bg-[var(--accent-soft)] border-l-2 border-[var(--accent)] p-3.5 rounded-r-xl font-medium mb-6">
           {error}
         </p>
       )}
 
-      {!requestLoading && !error && transactions.length === 0 && (
-        <div className="card rounded-3xl p-8 text-center bg-[#F2F2F7] border border-[#E5E5EA] py-12">
-          <p className="text-[#8E8E93] font-medium mb-3">No transactions yet</p>
-          <button
-            onClick={() => router.push('/send')}
-            className="px-5 py-2.5 bg-[#000000] text-white text-xs font-semibold rounded-full shadow-sm"
-          >
-            Send your first payment →
-          </button>
-        </div>
-      )}
-
-      <div className="space-y-3">
-        {transactions.map((tx) => {
-          const isExpanded = expanded === tx.txHash;
-          const isEscrow = Boolean(tx.isEscrow);
-          const isOutgoing = tx.direction === 'out';
-          const label = tx.label || (isOutgoing ? 'Sent' : 'Received');
-          const displayAmount = isEscrow
-            ? tx.amountReceived
-            : (isOutgoing ? tx.amountSent : tx.amountReceived);
-          const displayCurrency = isEscrow
-            ? tx.currencyReceived
-            : (isOutgoing ? tx.currencySent : tx.currencyReceived);
-          const sign = isOutgoing ? '-' : '+';
-          const icon = isEscrow ? '⚏' : (isOutgoing ? '↗' : '↙');
-
-          return (
-            <div key={tx.txHash} className="card rounded-3xl overflow-hidden bg-[#F2F2F7] border border-[#E5E5EA] transition-all">
-              <button
-                onClick={() => setExpanded(isExpanded ? null : tx.txHash)}
-                className="w-full p-4 text-left focus:outline-none"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3.5">
-                    <div className="w-11 h-11 rounded-full bg-[#E5E5EA] flex items-center justify-center text-[#1C1C1E] font-semibold text-lg shrink-0">
-                      {icon}
-                    </div>
-                    <div>
-                      <p className="text-sm font-bold text-[#1C1C1E]">
-                        {label} {isEscrow ? displayCurrency : ''}
-                      </p>
-                      <p className="text-xs text-[#8E8E93] font-medium mt-0.5">
+      {requestLoading ? (
+        <BorderGlow backgroundColor="#0f1011" borderRadius={22} glowColor="225 90 70" colors={['#6f8fff', '#ba5539', '#a855f7']}>
+          <div className="p-10 text-center text-sm font-mono-num text-[var(--text-faint)] animate-pulse">
+            Loading ledger transactions...
+          </div>
+        </BorderGlow>
+      ) : transactions.length === 0 ? (
+        <BorderGlow backgroundColor="#0f1011" borderRadius={22} glowColor="225 90 70" colors={['#6f8fff', '#ba5539', '#a855f7']}>
+          <div className="p-12 text-center">
+            <p className="text-sm text-[var(--text-muted)]">No transactions recorded yet.</p>
+            <button onClick={() => router.push('/send')} className="btn-primary mt-5 px-5 py-2.5 text-sm inline-flex items-center gap-2">
+              Send money <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </BorderGlow>
+      ) : (
+        <BorderGlow backgroundColor="#0f1011" borderRadius={22} glowColor="225 90 70" colors={['#6f8fff', '#ba5539', '#a855f7']}>
+          <div className="overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left eyebrow text-[10px] border-b border-[var(--border)]">
+                  <th className="font-medium px-6 py-3.5">Type</th>
+                  <th className="font-medium px-6 py-3.5 hidden md:table-cell">Date</th>
+                  <th className="font-medium px-6 py-3.5 hidden sm:table-cell">Counterparty</th>
+                  <th className="font-medium px-6 py-3.5 text-right">Amount</th>
+                  <th className="font-medium px-6 py-3.5 text-right">Ledger</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)]">
+                {transactions.map((tx, idx) => {
+                  const isOut = tx.direction === 'out';
+                  const amount = isOut ? tx.amountSent : tx.amountReceived;
+                  const cur = isOut ? tx.currencySent : tx.currencyReceived;
+                  const counterparty = isOut ? tx.receiver : tx.sender;
+                  return (
+                    <tr key={tx.txHash || idx} className="hover:bg-[var(--fill)] transition-colors">
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-3">
+                          <span className={`w-8 h-8 rounded-full flex items-center justify-center ${
+                            isOut
+                              ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                              : 'bg-[var(--agent-soft)] text-[var(--agent-text)]'
+                          }`}>
+                            {isOut ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownLeft className="w-4 h-4" />}
+                          </span>
+                          <div>
+                            <p className="font-medium text-[var(--text)]">{isOut ? 'Sent' : 'Received'}</p>
+                            <p className="text-xs font-mono-num text-[var(--text-faint)] md:hidden">{formatDate(tx.createdAt)}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 text-xs font-mono-num text-[var(--text-muted)] hidden md:table-cell">
                         {formatDate(tx.createdAt)}
-                        {isEscrow && tx.escrowStatus ? ` · ${tx.escrowStatus}` : ''}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <p className="font-extrabold text-sm text-[#1C1C1E] tracking-tight">
-                      {sign}{formatAmount(displayAmount)} {displayCurrency}
-                    </p>
-                    {tx.isSplit && (
-                      <span className="text-[10px] text-[#8E8E93] font-semibold uppercase tracking-wider">Split</span>
-                    )}
-                  </div>
-                </div>
-              </button>
-
-              {tx.canRefund && (
-                <div className="px-4 pb-4">
-                  <button
-                    onClick={() => refund(tx.escrowId)}
-                    disabled={refundingId === tx.escrowId}
-                    className="w-full py-3 rounded-2xl text-xs font-semibold bg-[#000000] text-white disabled:opacity-40"
-                  >
-                    {refundingId === tx.escrowId ? 'Refunding...' : 'Refund expired escrow'}
-                  </button>
-                </div>
-              )}
-
-              {isExpanded && (
-                <div className="animate-slide-up border-t border-[#E5E5EA]">
-                  {tx.currencySent && tx.currencyReceived && tx.currencySent !== tx.currencyReceived && (
-                    <div className="h-44 w-full bg-[#F8F8FA]">
-                      <TransferGlobe fromCurrency={tx.currencySent} toCurrency={tx.currencyReceived} />
-                    </div>
-                  )}
-                  <div className="px-5 pb-5 pt-4 space-y-2 bg-[#F2F2F7]">
-                    <div className="flex justify-between text-xs">
-                      <span className="text-[#8E8E93]">Amount sent</span>
-                      <span className="font-semibold text-[#1C1C1E]">{formatAmount(tx.amountSent)} {tx.currencySent}</span>
-                    </div>
-                    <div className="flex justify-between text-xs">
-                      <span className="text-[#8E8E93]">Amount received</span>
-                      <span className="font-bold text-[#1C1C1E]">{formatAmount(tx.amountReceived)} {tx.currencyReceived}</span>
-                    </div>
-                    {tx.currencySent !== tx.currencyReceived && (
-                      <div className="flex justify-between text-xs">
-                        <span className="text-[#8E8E93]">Exchange rate</span>
-                        <span className="text-[#1C1C1E] font-medium">1 {tx.currencySent} = {tx.effectiveRate} {tx.currencyReceived}</span>
-                      </div>
-                    )}
-                    <div className="flex justify-between text-xs">
-                      <span className="text-[#8E8E93]">Fee</span>
-                      <span className="font-semibold text-[#1C1C1E]">{tx.fee || '—'}</span>
-                    </div>
-                    {isEscrow && (
-                      <div className="flex justify-between text-xs">
-                        <span className="text-[#8E8E93]">Escrow status</span>
-                        <span className="font-semibold text-[#1C1C1E]">{tx.escrowStatus || '—'}</span>
-                      </div>
-                    )}
-                    <a
-                      href={tx.explorerUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="block text-center text-[#1C1C1E] text-xs font-semibold pt-2 underline"
-                    >
-                      View on XRPL Explorer →
-                    </a>
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
+                      </td>
+                      <td className="px-6 py-4 text-xs font-mono-num text-[var(--text-muted)] hidden sm:table-cell">
+                        {counterparty ? `${counterparty.slice(0, 10)}...${counterparty.slice(-4)}` : 'XRPL'}
+                      </td>
+                      <td className="px-6 py-4 text-right font-semibold font-mono-num text-[var(--text)]">
+                        {isOut ? '-' : '+'}{formatAmount(amount)} {cur}
+                      </td>
+                      <td className="px-6 py-4 text-right">
+                        {tx.explorerUrl && (
+                          <a
+                            href={tx.explorerUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-mono-num text-[var(--agent-text)] hover:underline"
+                          >
+                            Explorer <ExternalIcon className="w-3.5 h-3.5" />
+                          </a>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          </div>
+        </BorderGlow>
+      )}
+    </DesktopPage>
   );
 }
