@@ -1,7 +1,5 @@
 import { ApiError, readJson, withApi } from '@/lib/api';
-import { getWalletByUserId, requireUser } from '@/lib/auth';
 import { safeLog } from '@/lib/logger';
-import { enforceRateLimit, enforceUserAndIpRateLimit } from '@/lib/rate-limit';
 import { getIssuerAddress } from '@/lib/xrpl-config';
 import { getQuote } from '@/lib/xrpl-payment';
 import { chatSchema, CURRENCIES } from '@/lib/validation';
@@ -45,21 +43,6 @@ function detectRateQuery(message) {
 
 export async function POST(req) {
   return withApi(req, async () => {
-    const user = await requireUser();
-
-    await enforceUserAndIpRateLimit(req, user.id, 'chat:send', {
-      userLimit: 20,
-      ipLimit: 40,
-      windowSeconds: 60,
-      failClosed: true,
-    });
-    await enforceRateLimit({
-      key: 'chat:global',
-      limit: 500,
-      windowSeconds: 60 * 60,
-      failClosed: true,
-    });
-
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) throw new ApiError(503, 'Assistant is not configured');
 
@@ -69,22 +52,19 @@ export async function POST(req) {
     const rateQuery = detectRateQuery(body.message);
     if (rateQuery) {
       try {
-        const wallet = await getWalletByUserId(user.id);
-        if (wallet) {
-          const quote = await getQuote({
-            fromCurrency: rateQuery.from,
-            toCurrency: rateQuery.to,
-            amount: '100',
-            senderAddress: wallet.address,
-            receiverAddress: getIssuerAddress(rateQuery.to),
-          });
-          rateContext = `\n\n[LIVE TESTNET QUOTE]\n` +
-            `${rateQuery.from} -> ${rateQuery.to}: 1 ${rateQuery.from} ~= ${quote.rate.toFixed(4)} ${rateQuery.to}\n` +
-            `100 ${rateQuery.from} ~= ${quote.estimatedReceive} ${rateQuery.to}\n` +
-            `Minimum received: ${quote.minReceived} ${rateQuery.to}\n` +
-            `Rate source: ${quote.rateSource}\n` +
-            `Estimated fee: ${quote.fee}`;
-        }
+        const quote = await getQuote({
+          fromCurrency: rateQuery.from,
+          toCurrency: rateQuery.to,
+          amount: '100',
+          senderAddress: getIssuerAddress(rateQuery.from),
+          receiverAddress: getIssuerAddress(rateQuery.to),
+        });
+        rateContext = `\n\n[LIVE TESTNET QUOTE]\n` +
+          `${rateQuery.from} -> ${rateQuery.to}: 1 ${rateQuery.from} ~= ${quote.rate.toFixed(4)} ${rateQuery.to}\n` +
+          `100 ${rateQuery.from} ~= ${quote.estimatedReceive} ${rateQuery.to}\n` +
+          `Minimum received: ${quote.minReceived} ${rateQuery.to}\n` +
+          `Rate source: ${quote.rateSource}\n` +
+          `Estimated fee: ${quote.fee}`;
       } catch {
         safeLog('warn', 'chat.rate_context_failed', {});
       }
