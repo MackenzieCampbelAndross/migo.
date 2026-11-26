@@ -1,9 +1,5 @@
 import * as xrpl from 'xrpl';
-import { readQuery, withApi } from '@/lib/api';
-import { requireUser, requireWallet } from '@/lib/auth';
-import { safeLog } from '@/lib/logger';
-import { enforceUserAndIpRateLimit } from '@/lib/rate-limit';
-import { createAdminClient } from '@/lib/supabase/admin';
+import { ApiError, readQuery, withApi } from '@/lib/api';
 import { getClient } from '@/lib/xrpl-client';
 import { getXrplConfig } from '@/lib/xrpl-config';
 import { historyQuerySchema } from '@/lib/validation';
@@ -172,22 +168,20 @@ function legacyEscrowEntry(tx, hash, date, walletAddress) {
 
 export async function GET(req) {
   return withApi(req, async () => {
-    const user = await requireUser();
-    const wallet = await requireWallet(user.id);
+    const searchParams = new URL(req.url).searchParams;
+    const address = searchParams.get('address') || '';
+    if (!xrpl.isValidClassicAddress(address)) {
+      throw new ApiError(400, 'Invalid wallet address');
+    }
 
-    await enforceUserAndIpRateLimit(req, user.id, 'history:read', {
-      userLimit: 60,
-      ipLimit: 120,
-      windowSeconds: 60,
-      failClosed: false,
-    });
-
-    const query = readQuery(new URL(req.url).searchParams, historyQuerySchema);
+    const historyParams = new URLSearchParams(searchParams);
+    historyParams.delete('address');
+    const query = readQuery(historyParams, historyQuerySchema);
     const client = await getClient();
 
     const response = await client.request({
       command: 'account_tx',
-      account: wallet.address,
+      account: address,
       limit: 50,
       ledger_index_min: -1,
       ledger_index_max: -1,
@@ -201,61 +195,17 @@ export async function GET(req) {
       return SHOW_TYPES.has(tx.TransactionType);
     });
 
-    const hashes = raw
-      .map((entry) => {
-        const tx = entry.tx_json || entry.tx || entry;
-        return tx.hash || entry.hash;
-      })
-      .filter(Boolean);
-
-    const escrowByHash = new Map();
-
-    if (hashes.length > 0) {
-      const admin = createAdminClient();
-      const participant = `owner_user_id.eq.${user.id},destination_user_id.eq.${user.id},claimed_by_user_id.eq.${user.id}`;
-
-      const [byBurn, byFinish, byMint] = await Promise.all([
-        admin.from('escrows').select('*').or(participant).in('burn_tx_hash', hashes),
-        admin.from('escrows').select('*').or(participant).in('tx_hash_finish', hashes),
-        admin.from('escrows').select('*').or(participant).in('mint_tx_hash', hashes),
-      ]);
-
-      for (const row of byBurn.data || []) {
-        if (row.burn_tx_hash) escrowByHash.set(row.burn_tx_hash, { row, kind: 'lock' });
-      }
-      for (const row of byFinish.data || []) {
-        if (row.tx_hash_finish) escrowByHash.set(row.tx_hash_finish, { row, kind: 'finish' });
-      }
-      for (const row of byMint.data || []) {
-        if (row.mint_tx_hash) escrowByHash.set(row.mint_tx_hash, { row, kind: 'mint' });
-      }
-
-      if (byBurn.error || byFinish.error || byMint.error) {
-        safeLog('error', 'history.escrow_lookup_failed', {
-          code: byBurn.error?.code || byFinish.error?.code || byMint.error?.code,
-        });
-      }
-    }
-
     const transactions = raw.map((entry) => {
       const tx = entry.tx_json || entry.tx || entry;
       const meta = entry.meta;
       const hash = tx.hash || entry.hash;
       const date = parseDate(tx, entry);
-      const mapped = hash ? escrowByHash.get(hash) : null;
-
-      if (mapped) {
-        // The IOU mint is the value transfer. The 1-drop EscrowFinish is only
-        // the on-chain trigger, so skip it to avoid double-counting value.
-        if (mapped.kind === 'finish') return null;
-        return escrowEntry(mapped.row, mapped.kind, hash, date, user.id);
-      }
 
       if (tx.TransactionType === 'Payment') {
-        return paymentEntry(tx, meta, hash, date, wallet.address);
+        return paymentEntry(tx, meta, hash, date, address);
       }
 
-      return legacyEscrowEntry(tx, hash, date, wallet.address);
+      return legacyEscrowEntry(tx, hash, date, address);
     });
 
     return {
