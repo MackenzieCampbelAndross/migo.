@@ -1,0 +1,22 @@
+node_modules/
+.next/
+.env
+.env.local
+.env*.local
+.env.bootstrap
+
+# Local-only XRPL bootstrap output (must never be committed)
+lib/config.json
+
+# Generated service worker artifacts (the source service worker is public/sw.js)
+public/sw.js.map
+public/workbox-*.js
+public/workbox-*.js.map
+public/worker-*.js
+public/worker-*.js.map
+public/fallback-*.js
+public/fallback-*.js.map
+.vercel
+.idea/
+supabase/.temp/
+
